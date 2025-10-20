@@ -1,0 +1,27 @@
+symbol: "XAUUSDm"
+timezone: "Asia/Ho_Chi_Minh"
+
+sessions:
+  london: ["14:00", "19:00"]
+  ny: ["20:00", "23:00"]
+
+# Spread guard theo giờ (phanh bắt buộc khi biến động lớn)
+max_spread_pts: 35 # fallback default
+news_manual_csv: "data/news_manual.csv"
+news_window_min: 45
+
+rollover_lock: true
+rollover_range_local: ["04:59", "05:10"]
+
+risk:
+  risk_per_trade_pct: 0.0
+  risk_per_idea_pct: 0.60 # Defensive: 0.60% (2 legs); Offensive: 0.90% (3 legs)
+  daily_stop_R: 2.0 # demo 2.0R; live có thể 3.0R
+  equity_stop_pct: 12 # -12% từ đỉnh → pause đến ngày sau
+
+telegram:
+  enabled: true
+  bot_token: "PUT_YOUR_TOKEN"
+  chat_id: 123456789
+  label: "[XAU LIVE]"
+  cooldown_sec: 90

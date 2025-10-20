@@ -1,0 +1,3 @@
+closed_at,symbol,side,qty,entry,exit,profit,fees,r,ticket,magic,comment
+2025-10-20T11:27:56.431858+07:00,EURUSDm,BUY,0.01,,,2.5,0.1,1.25,999001,271001,test_profit
+2025-10-20T11:27:56.432354+07:00,EURUSDm,SELL,0.01,,,-1.8,0.1,-0.9,999002,271001,test_loss

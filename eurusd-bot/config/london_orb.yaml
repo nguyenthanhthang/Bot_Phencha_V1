@@ -1,0 +1,37 @@
+timeframe: "M15"
+
+# Tín hiệu & bộ lọc
+donchian: 20
+atr_period: 14
+buffer_atr_mult: 0.18
+sl_atr_mult: 1.05
+trail_atr_mult: 0.9
+adx_min: 20
+ma_slope_len: 50
+min_range_atr_mult: 0.5
+
+# Range tiền London (cố định)
+range_local: ["06:00", "12:00"]
+
+# Cửa sổ giao dịch: 09:00-19:00 (Vietnam time)
+trade_session_local: ["09:00", "19:00"] # 09:00-19:00 Vietnam time
+auto_uk_dst: false # Không cần DST vì dùng giờ cố định
+
+# Quản trị lệnh & tần suất
+max_trades_per_side_per_day: 1
+cancel_pendings_at: "19:00"
+flat_all_at: "19:05"
+
+# Spread guard linh hoạt theo giờ (ưu tiên giờ sau)
+dynamic_spread_pts:
+  "09:00-10:00": 12
+  "10:00-15:00": 8
+  "15:00-19:00": 10
+  "00:00-23:59": 30 # fallback để test ngoài giờ (không dùng khi market mở)
+
+# Daily stop theo R
+block_after_profit_R: 2.0
+block_after_loss_R: 2.0
+
+# Thứ Sáu đóng sớm
+friday_early_close: "17:30"

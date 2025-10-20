@@ -1,0 +1,1 @@
+# EURUSD Trading Bot Package

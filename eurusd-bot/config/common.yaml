@@ -1,0 +1,24 @@
+symbol: "EURUSDm" # đúng như Market Watch của bạn
+timezone: "Asia/Ho_Chi_Minh"
+
+# Spread guard mặc định (sẽ có ngưỡng động theo giờ bên dưới)
+max_spread_pts: 8
+
+# News lock thủ công
+news_manual_csv: "data/news_manual.csv"
+news_window_min: 60
+
+# Rollover lock
+rollover_lock: true
+rollover_range_local: ["04:59", "05:10"]
+
+risk:
+  risk_per_trade_pct: 0.30
+  daily_stop_R: 2.0
+  equity_stop_pct: 10
+
+telegram:
+  enabled: true
+  bot_token: "8050446390:AAHR6xUiDZHEphc5dLlDexV-mP2fqU_n2q4"
+  chat_id: 1819748325
+  cooldown_sec: 120 # chống spam: tối thiểu 120s mới gửi lại cùng 1 loại tin

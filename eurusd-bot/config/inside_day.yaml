@@ -1,0 +1,8 @@
+timeframe: "H1"
+nr7_period: 7
+atr_period: 14
+sl_atr_mult: 1.2
+trail_atr_mult: 1.0
+adx_min: 25
+trade_session_local: ["14:00", "19:00"]
+max_trades_per_side_per_day: 1
