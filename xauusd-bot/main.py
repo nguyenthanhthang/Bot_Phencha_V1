@@ -24,6 +24,7 @@ from exec.run_live import main_loop
 from core.notifier import TelegramNotifier
 from core.logger import TradeLogger
 from core.utils import ConfigUtils
+from core.trade_monitor import TradeMonitor
 
 
 class TradingBotManager:
@@ -35,11 +36,13 @@ class TradingBotManager:
         common_cfg = self.config.get('common', {})
         self.notifier = TelegramNotifier(common_cfg)
         self.logger = TradeLogger()
+        self.trade_monitor = TradeMonitor(self.notifier)
         
         # Bot thread
         self.live_thread = None
         self.telegram_thread = None
         self.strategy_thread = None
+        self.trade_monitor_thread = None
         self.strategies = []
         
         # Control flags
@@ -84,6 +87,11 @@ class TradingBotManager:
             # Load strategies from config
             self._load_strategies()
             
+            # Register magic numbers for trade monitoring
+            for strategy in self.strategies:
+                if hasattr(strategy, 'magic'):
+                    self.trade_monitor.add_magic_number(strategy.magic)
+            
             # Start Telegram monitoring thread
             if tg.get('enable_notifications', False):
                 self.telegram_thread = threading.Thread(target=self._telegram_monitor, daemon=True)
@@ -97,6 +105,10 @@ class TradingBotManager:
             # Start strategies loop thread
             self.strategy_thread = threading.Thread(target=self._strategies_loop, daemon=True)
             self.strategy_thread.start()
+
+            # Start trade monitor thread
+            self.trade_monitor_thread = threading.Thread(target=self._trade_monitor_loop, daemon=True)
+            self.trade_monitor_thread.start()
 
             print("Bot is running. Press Ctrl+C to stop.")
             # Keep main thread alive
@@ -128,8 +140,8 @@ class TradingBotManager:
         try:
             tg_cfg = self.config.get('common', {}).get('telegram', {})
             bot_token = tg_cfg.get('bot_token')
-            chat_id = tg_cfg.get('chat_id')
-            if not (bot_token and chat_id):
+            chat_ids = tg_cfg.get('chat_ids', [])
+            if not (bot_token and chat_ids):
                 return
             base = f"https://api.telegram.org/bot{bot_token}"
             update_offset = None
@@ -150,17 +162,29 @@ class TradingBotManager:
                         msg = upd.get("message") or upd.get("edited_message")
                         if not msg:
                             continue
-                        if chat_id and str(msg.get("chat", {}).get("id")) != str(chat_id):
+                        # Check if message is from allowed chat (personal or group)
+                        msg_chat_id = str(msg.get("chat", {}).get("id"))
+                        allowed_chat_ids = [str(cid) for cid in self.notifier.chat_ids]
+                        if msg_chat_id not in allowed_chat_ids:
                             continue
                         text = (msg.get("text") or "").strip()
+                        reply_chat_id = msg.get("chat", {}).get("id")
                         if text.startswith("/start"):
-                            self._send_ready_help()
+                            self._send_ready_help(reply_chat_id)
                         elif text.startswith("/profit"):
-                            self._send_profit_table()
+                            self._send_profit_table(reply_chat_id)
                         elif text.startswith("/pendings"):
-                            self._send_pendings()
+                            self._send_pendings(reply_chat_id)
                         elif text.startswith("/status"):
-                            self._send_status_update()
+                            self._send_status_update(reply_chat_id)
+                        elif text.startswith("/open"):
+                            self._send_open_positions(reply_chat_id)
+                        elif text.startswith("/equity"):
+                            self._send_equity_info(reply_chat_id)
+                        elif text.startswith("/flat"):
+                            self._close_all_positions(reply_chat_id)
+                        elif text.startswith("/cancelpendings"):
+                            self._cancel_all_pendings(reply_chat_id)
                     # Fallback heartbeat: hourly status
                     time.sleep(1)
                 except Exception:
@@ -169,7 +193,7 @@ class TradingBotManager:
         except Exception as e:
             print(f"Error in Telegram monitor: {e}")
     
-    def _send_status_update(self):
+    def _send_status_update(self, reply_chat_id=None):
         """Send periodic status update"""
         try:
             tg = self.config.get('common', {}).get('telegram', {})
@@ -198,10 +222,123 @@ class TradingBotManager:
 🎯 <b>Win Rate:</b> {stats.get('win_rate', 0):.1f}%
             """
             
-            self.notifier.send_message(message, "STATUS", parse_mode='HTML')
+            if reply_chat_id:
+                self.notifier.send_message_to_chat(message, reply_chat_id, "STATUS", parse_mode='HTML')
+            else:
+                self.notifier.send_message(message, "STATUS", parse_mode='HTML')
             
         except Exception as e:
             print(f"Error sending status update: {e}")
+
+    def _send_open_positions(self, reply_chat_id=None):
+        """Send open positions info"""
+        try:
+            import MetaTrader5 as mt5
+            positions = mt5.positions_get() or []
+            if not positions:
+                msg = "<pre>No open positions</pre>"
+            else:
+                header = "Ticket     Type    Volume   Price      SL        TP        Profit"
+                rows = []
+                for pos in positions:
+                    typ = 'BUY' if pos.type == mt5.POSITION_TYPE_BUY else 'SELL'
+                    rows.append(f"{pos.ticket:<10}{typ:<7} {pos.volume:>6.2f}  {pos.price_open:>8.2f}  {pos.sl:>8.2f}  {pos.tp:>8.2f}  {pos.profit:>8.2f}")
+                table = "\n".join([header] + rows)
+                msg = f"<pre>{table}</pre>"
+            
+            if reply_chat_id:
+                self.notifier.send_message_to_chat(msg, reply_chat_id, label="POSITIONS", parse_mode='HTML', force=True)
+            else:
+                self.notifier.send_message(msg, label="POSITIONS", parse_mode='HTML', force=True)
+        except Exception as e:
+            print(f"Error sending open positions: {e}")
+
+    def _send_equity_info(self, reply_chat_id=None):
+        """Send account equity info"""
+        try:
+            import MetaTrader5 as mt5
+            ai = mt5.account_info()
+            if ai:
+                msg = f"""<pre>
+Account: {ai.login}
+Balance: ${ai.balance:.2f}
+Equity: ${ai.equity:.2f}
+Margin: ${ai.margin:.2f}
+Free Margin: ${ai.margin_free:.2f}
+Margin Level: {ai.margin_level:.2f}%
+Currency: {ai.currency}
+Server: {ai.server}
+</pre>"""
+            else:
+                msg = "<pre>Unable to get account info</pre>"
+            
+            if reply_chat_id:
+                self.notifier.send_message_to_chat(msg, reply_chat_id, label="ACCOUNT", parse_mode='HTML', force=True)
+            else:
+                self.notifier.send_message(msg, label="ACCOUNT", parse_mode='HTML', force=True)
+        except Exception as e:
+            print(f"Error sending equity info: {e}")
+
+    def _close_all_positions(self, reply_chat_id=None):
+        """Close all open positions"""
+        try:
+            import MetaTrader5 as mt5
+            positions = mt5.positions_get() or []
+            if not positions:
+                msg = "<pre>No positions to close</pre>"
+            else:
+                closed_count = 0
+                for pos in positions:
+                    close_request = {
+                        "action": mt5.TRADE_ACTION_DEAL,
+                        "symbol": pos.symbol,
+                        "volume": pos.volume,
+                        "type": mt5.ORDER_TYPE_SELL if pos.type == mt5.POSITION_TYPE_BUY else mt5.ORDER_TYPE_BUY,
+                        "position": pos.ticket,
+                        "price": mt5.symbol_info_tick(pos.symbol).bid if pos.type == mt5.POSITION_TYPE_BUY else mt5.symbol_info_tick(pos.symbol).ask,
+                        "deviation": 20,
+                        "magic": pos.magic,
+                        "comment": "Close all positions"
+                    }
+                    result = mt5.order_send(close_request)
+                    if result and result.retcode == mt5.TRADE_RETCODE_DONE:
+                        closed_count += 1
+                
+                msg = f"<pre>Closed {closed_count}/{len(positions)} positions</pre>"
+            
+            if reply_chat_id:
+                self.notifier.send_message_to_chat(msg, reply_chat_id, label="CLOSE ALL", parse_mode='HTML', force=True)
+            else:
+                self.notifier.send_message(msg, label="CLOSE ALL", parse_mode='HTML', force=True)
+        except Exception as e:
+            print(f"Error closing positions: {e}")
+
+    def _cancel_all_pendings(self, reply_chat_id=None):
+        """Cancel all pending orders"""
+        try:
+            import MetaTrader5 as mt5
+            orders = mt5.orders_get() or []
+            if not orders:
+                msg = "<pre>No pending orders to cancel</pre>"
+            else:
+                cancelled_count = 0
+                for order in orders:
+                    cancel_request = {
+                        "action": mt5.TRADE_ACTION_REMOVE,
+                        "order": order.ticket
+                    }
+                    result = mt5.order_send(cancel_request)
+                    if result and result.retcode == mt5.TRADE_RETCODE_DONE:
+                        cancelled_count += 1
+                
+                msg = f"<pre>Cancelled {cancelled_count}/{len(orders)} pending orders</pre>"
+            
+            if reply_chat_id:
+                self.notifier.send_message_to_chat(msg, reply_chat_id, label="CANCEL ALL", parse_mode='HTML', force=True)
+            else:
+                self.notifier.send_message(msg, label="CANCEL ALL", parse_mode='HTML', force=True)
+        except Exception as e:
+            print(f"Error cancelling orders: {e}")
 
     def _preflight_mt5(self):
         try:
@@ -242,7 +379,7 @@ class TradingBotManager:
             except Exception:
                 pass
 
-    def _send_ready_help(self):
+    def _send_ready_help(self, reply_chat_id=None):
         try:
             help_text = (
                 "<b>Commands:</b>\n"
@@ -254,11 +391,16 @@ class TradingBotManager:
                 "/cancelpendings  🧹 Cancel orders"
             )
             msg = f"✅ ready\n\n<pre>{help_text}</pre>"
-            self.notifier.send_message(msg, label=None, parse_mode='HTML', force=True)
+            if reply_chat_id:
+                # Send to specific chat
+                self.notifier.send_message_to_chat(msg, reply_chat_id, parse_mode='HTML', force=True)
+            else:
+                # Send to all configured chats
+                self.notifier.send_message(msg, label=None, parse_mode='HTML', force=True)
         except Exception:
             pass
 
-    def _send_profit_table(self):
+    def _send_profit_table(self, reply_chat_id=None):
         try:
             # Load trades
             df = pd.DataFrame()
@@ -309,17 +451,23 @@ class TradingBotManager:
             rows.append(period("YTD", mask_ytd))
             table = "\n".join([header] + rows)
             msg = f"<pre>{table}</pre>"
-            self.notifier.send_message(msg, label=None, parse_mode='HTML', force=True)
+            if reply_chat_id:
+                self.notifier.send_message_to_chat(msg, reply_chat_id, label=None, parse_mode='HTML', force=True)
+            else:
+                self.notifier.send_message(msg, label=None, parse_mode='HTML', force=True)
         except Exception as e:
             print(f"Error sending profit table: {e}")
 
-    def _send_pendings(self):
+    def _send_pendings(self, reply_chat_id=None):
         try:
             cmn = self.config.get('common', {})
             symbol = cmn.get('symbol', 'XAUUSDm')
             orders = mt5.orders_get(symbol=symbol) or []
             if not orders:
-                self.notifier.send_message("<pre>No pending orders</pre>", label=None, parse_mode='HTML', force=True)
+                if reply_chat_id:
+                    self.notifier.send_message_to_chat("<pre>No pending orders</pre>", reply_chat_id, label=None, parse_mode='HTML', force=True)
+                else:
+                    self.notifier.send_message("<pre>No pending orders</pre>", label=None, parse_mode='HTML', force=True)
                 return
             header = f"Ticket     Type    Volume   Price      SL        Comment"
             rows = []
@@ -330,7 +478,10 @@ class TradingBotManager:
                       'SELL_STP' if o.type == mt5.ORDER_TYPE_SELL_STOP else str(o.type))))
                 rows.append(f"{o.ticket:<10}{typ:<7} {o.volume:>6.2f}  {o.price:>8.2f}  {getattr(o,'sl',0):>8.2f}  {getattr(o,'comment','')[:18]}")
             table = "\n".join([header] + rows)
-            self.notifier.send_message(f"<pre>{table}</pre>", label=None, parse_mode='HTML', force=True)
+            if reply_chat_id:
+                self.notifier.send_message_to_chat(f"<pre>{table}</pre>", reply_chat_id, label=None, parse_mode='HTML', force=True)
+            else:
+                self.notifier.send_message(f"<pre>{table}</pre>", label=None, parse_mode='HTML', force=True)
         except Exception as e:
             print(f"Error sending pendings: {e}")
             try:
@@ -369,6 +520,15 @@ class TradingBotManager:
                     })
                 except Exception as e:
                     self.notifier.send_error_notification(str(e), context=f"Strategy load: {s}")
+            # Notify loaded strategies
+            active_names = [slot['name'] for slot in self.strategies]
+            print("Loaded strategies:", active_names)
+            if active_names:
+                html = "✅ Bot started\n<b>Strategies:</b> " + ", ".join(active_names)
+                try:
+                    self.notifier.send_html(html, key="startup", force=True)
+                except Exception:
+                    pass
         except Exception as e:
             print(f"Error loading strategies: {e}")
 
@@ -401,6 +561,16 @@ class TradingBotManager:
                 time.sleep(TICK_SEC)
         except Exception as e:
             print(f"Error in strategies loop: {e}")
+
+    def _trade_monitor_loop(self):
+        """Trade monitoring loop - checks for trade events"""
+        while self.is_running:
+            try:
+                self.trade_monitor.monitor()
+                time.sleep(2)  # Check every 2 seconds
+            except Exception as e:
+                print(f"Error in trade monitor: {e}")
+                time.sleep(5)
     
     def send_daily_summary(self):
         """Send daily trading summary"""

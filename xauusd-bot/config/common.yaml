@@ -22,7 +22,9 @@ risk:
 telegram:
   enable_notifications: true
   bot_token: "8050446390:AAHR6xUiDZHEphc5dLlDexV-mP2fqU_n2q4"
-  chat_id: 1819748325
+  chat_ids:
+    - 1819748325 # Chat ID cá nhân của bạn
+    - -4919853772 # Chat ID của group PhenCha_Bot
   bot_name: "xauusd-bot"
   label: "[XAU LIVE]"
   cooldown_sec: 90

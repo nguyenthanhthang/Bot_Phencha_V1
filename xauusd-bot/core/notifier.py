@@ -21,7 +21,17 @@ class TelegramNotifier:
         self.config = config
         self.telegram_config = config.get('telegram', {})
         self.bot_token = self.telegram_config.get('bot_token')
-        self.chat_id = self.telegram_config.get('chat_id')
+        # Support both single chat_id and multiple chat_ids
+        chat_id = self.telegram_config.get('chat_id')
+        chat_ids = self.telegram_config.get('chat_ids', [])
+        
+        if chat_id and not chat_ids:
+            self.chat_ids = [chat_id]  # Convert single chat_id to list
+        elif chat_ids:
+            self.chat_ids = chat_ids if isinstance(chat_ids, list) else [chat_ids]
+        else:
+            self.chat_ids = []
+            
         self.thread_id = self.telegram_config.get('thread_id')
         self.enabled = self.telegram_config.get('enable_notifications', True)
         self.bot_name = self.telegram_config.get('bot_name', 'xauusd-bot')
@@ -30,9 +40,12 @@ class TelegramNotifier:
         self._last: Dict[str, float] = {}
         self._session = requests.Session()
         self.base = f"https://api.telegram.org/bot{self.bot_token}" if self.bot_token else None
+        self._connection_errors = 0
+        self._last_error_time = 0
+        self._temp_disabled_until = 0
         
-        if not self.bot_token or not self.chat_id:
-            logger.warning("Telegram bot token or chat ID not configured")
+        if not self.bot_token or not self.chat_ids:
+            logger.warning("Telegram bot token or chat IDs not configured")
             self.enabled = False
     
     def send_message(self, message: str, label: str = None, 
@@ -41,6 +54,11 @@ class TelegramNotifier:
         try:
             if not self.enabled:
                 logger.debug("Telegram notifications disabled")
+                return False
+            
+            # Check if temporarily disabled due to connection errors
+            now = time.time()
+            if now < self._temp_disabled_until and not force:
                 return False
             
             # Cooldown per label
@@ -58,9 +76,170 @@ class TelegramNotifier:
                 header += f" - {label}"
             formatted_message = f"{header}\n{message}"
             
+            # Send to all configured chat_ids
+            success = False
+            for chat_id in self.chat_ids:
+                # Prepare request data
+                data = {
+                    'chat_id': chat_id,
+                    'text': formatted_message,
+                    'parse_mode': parse_mode,
+                    'disable_web_page_preview': True
+                }
+                
+                # Add thread ID if specified
+                if thread_id or self.thread_id:
+                    data['message_thread_id'] = thread_id or self.thread_id
+                
+                # Send request
+                url = f"https://api.telegram.org/bot{self.bot_token}/sendMessage"
+                response = self._session.post(url, data=data, timeout=10)
+            
+                if response.status_code == 200:
+                    logger.debug(f"Telegram message sent to {chat_id} successfully")
+                    success = True
+                else:
+                    logger.error(f"Telegram API error to {chat_id}: {response.status_code} - {response.text}")
+            
+            if success:
+                # Reset error counter on success
+                self._connection_errors = 0
+                return True
+            else:
+                self._handle_connection_error()
+                return False
+                
+        except Exception as e:
+            logger.error(f"Error sending Telegram message: {e}")
+            self._handle_connection_error()
+            return False
+
+    # --- New API compatible with your design ---
+    def _send(self, payload: Dict, key: str = "generic", force: bool = False) -> bool:
+        try:
+            if not self.enabled:
+                return False
+            if not self.base or not self.chat_ids:
+                return False
+            now = time.time()
+            if not force and key in self._last and now - self._last[key] < self.cooldown_sec:
+                return False
+            success = False
+            for chat_id in self.chat_ids:
+                current_payload = dict({"chat_id": chat_id}, **payload)
+                r = self._session.post(f"{self.base}/sendMessage", data=current_payload, timeout=10)
+                if r.status_code == 200:
+                    self._last[key] = now
+                    # Reset error counter on success
+                    self._connection_errors = 0
+                    success = True
+                else:
+                    logger.error(f"Telegram API error to {chat_id}: {r.status_code} - {r.text}")
+            
+            if success:
+                return True
+            else:
+                self._handle_connection_error()
+                return False
+        except Exception as e:
+            logger.error(f"Error in _send: {e}")
+            self._handle_connection_error()
+            return False
+
+    def send_text(self, text: str, key: str = "generic", force: bool = False) -> bool:
+        return self._send({"text": text, "disable_web_page_preview": True}, key, force)
+
+    def send_html(self, html: str, key: str = "generic", force: bool = False) -> bool:
+        return self._send({"text": html, "parse_mode": "HTML", "disable_web_page_preview": True}, key, force)
+
+    def _handle_connection_error(self):
+        """Handle connection errors with exponential backoff"""
+        self._connection_errors += 1
+        self._last_error_time = time.time()
+        
+        # Exponential backoff: 1min, 5min, 15min, 30min, then 1hour
+        backoff_minutes = [1, 5, 15, 30, 60]
+        error_index = min(self._connection_errors - 1, len(backoff_minutes) - 1)
+        backoff_seconds = backoff_minutes[error_index] * 60
+        
+        self._temp_disabled_until = time.time() + backoff_seconds
+        
+        if self._connection_errors <= 3:  # Only log first few errors
+            logger.warning(f"Telegram connection error #{self._connection_errors}. "
+                          f"Temporarily disabled for {backoff_minutes[error_index]} minutes.")
+        elif self._connection_errors == 4:
+            logger.warning("Telegram connection issues persist. Will retry every hour.")
+
+    def _vn_time(self) -> str:
+        tz = pytz.timezone("Asia/Ho_Chi_Minh")
+        return datetime.now(tz).strftime("%H:%M:%S %d/%m/%Y")
+
+    def send_trade_opened_simple(self, symbol: str, direction: str, volume: float, 
+                                entry_price: float, ticket: int, magic: int):
+        """Gửi thông báo trade đã mở (simplified)"""
+        emoji = "📈" if direction.upper() == "BUY" else "📉"
+        html = f"""
+🤖 <b>{self.bot_name}</b> - TRADE OPENED ✅
+{emoji} <b>{direction}</b> {symbol}
+💰 <b>Entry:</b> {entry_price:.5f}
+📊 <b>Volume:</b> {volume:.2f} lots
+🎫 <b>Ticket:</b> {ticket}
+🔮 <b>Magic:</b> {magic}
+⏰ <b>Time:</b> {self._vn_time()}
+""".strip()
+        return self.send_html(html, key="trade_opened")
+
+    def send_trade_closed_simple(self, symbol: str, direction: str, volume: float,
+                                entry_price: float, exit_price: float, profit: float,
+                                ticket: int, duration: str = ""):
+        """Gửi thông báo trade đã đóng (simplified)"""
+        profit_emoji = "💰" if profit > 0 else "💸"
+        profit_sign = "+" if profit > 0 else ""
+        direction_emoji = "📈" if direction.upper() == "BUY" else "📉"
+        
+        html = f"""
+🤖 <b>{self.bot_name}</b> - TRADE CLOSED {profit_emoji}
+{direction_emoji} <b>{direction}</b> {symbol}
+💰 <b>Entry:</b> {entry_price:.5f}
+💸 <b>Exit:</b> {exit_price:.5f}
+📊 <b>Volume:</b> {volume:.2f} lots
+🎫 <b>Ticket:</b> {ticket}
+💵 <b>Profit:</b> <b>{profit_sign}${profit:.2f}</b>
+⏱️ <b>Duration:</b> {duration}
+⏰ <b>Time:</b> {self._vn_time()}
+""".strip()
+        return self.send_html(html, key="trade_closed")
+
+    def send_message_to_chat(self, message: str, chat_id: int, label: str = None, 
+                            thread_id: int = None, parse_mode: str = 'HTML', force: bool = False) -> bool:
+        """Send message to specific chat_id only"""
+        try:
+            if not self.enabled:
+                logger.debug("Telegram notifications disabled")
+                return False
+            
+            # Check if temporarily disabled due to connection errors
+            now = time.time()
+            if now < self._temp_disabled_until and not force:
+                return False
+            
+            # Cooldown per label
+            if label and not force:
+                now_epoch = datetime.now().timestamp()
+                last_epoch = self._last_sent_by_label.get(label, 0)
+                if now_epoch - last_epoch < self.cooldown_sec:
+                    return False
+                self._last_sent_by_label[label] = now_epoch
+            
+            # Format message with header
+            header = f"🤖 <b>{self.bot_name}</b>"
+            if label:
+                header += f" - {label}"
+            formatted_message = f"{header}\n{message}"
+            
             # Prepare request data
             data = {
-                'chat_id': self.chat_id,
+                'chat_id': chat_id,
                 'text': formatted_message,
                 'parse_mode': parse_mode,
                 'disable_web_page_preview': True
@@ -75,46 +254,19 @@ class TelegramNotifier:
             response = self._session.post(url, data=data, timeout=10)
             
             if response.status_code == 200:
-                logger.debug("Telegram message sent successfully")
+                logger.debug(f"Telegram message sent to {chat_id} successfully")
+                # Reset error counter on success
+                self._connection_errors = 0
                 return True
             else:
-                logger.error(f"Telegram API error: {response.status_code} - {response.text}")
+                logger.error(f"Telegram API error to {chat_id}: {response.status_code} - {response.text}")
+                self._handle_connection_error()
                 return False
                 
         except Exception as e:
-            logger.error(f"Error sending Telegram message: {e}")
+            logger.error(f"Error sending Telegram message to {chat_id}: {e}")
+            self._handle_connection_error()
             return False
-
-    # --- New API compatible with your design ---
-    def _send(self, payload: Dict, key: str = "generic", force: bool = False) -> bool:
-        try:
-            if not self.enabled:
-                return False
-            if not self.base or not self.chat_id:
-                return False
-            now = time.time()
-            if not force and key in self._last and now - self._last[key] < self.cooldown_sec:
-                return False
-            payload = dict({"chat_id": self.chat_id}, **payload)
-            r = self._session.post(f"{self.base}/sendMessage", data=payload, timeout=10)
-            if r.status_code == 200:
-                self._last[key] = now
-                return True
-            logger.error(f"Telegram API error: {r.status_code} - {r.text}")
-            return False
-        except Exception as e:
-            logger.error(f"Error in _send: {e}")
-            return False
-
-    def send_text(self, text: str, key: str = "generic", force: bool = False) -> bool:
-        return self._send({"text": text, "disable_web_page_preview": True}, key, force)
-
-    def send_html(self, html: str, key: str = "generic", force: bool = False) -> bool:
-        return self._send({"text": html, "parse_mode": "HTML", "disable_web_page_preview": True}, key, force)
-
-    def _vn_time(self) -> str:
-        tz = pytz.timezone("Asia/Ho_Chi_Minh")
-        return datetime.now(tz).strftime("%H:%M:%S %d/%m/%Y")
     
     def send_trade_notification(self, trade_info: Dict) -> bool:
         """Send trade notification"""
