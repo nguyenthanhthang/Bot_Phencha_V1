@@ -6,6 +6,8 @@ Handles notifications with labels and thread organization
 import requests
 import json
 from datetime import datetime
+import pytz
+import time
 from typing import Dict, List, Optional
 import logging
 
@@ -22,30 +24,46 @@ class TelegramNotifier:
         self.chat_id = self.telegram_config.get('chat_id')
         self.thread_id = self.telegram_config.get('thread_id')
         self.enabled = self.telegram_config.get('enable_notifications', True)
+        self.bot_name = self.telegram_config.get('bot_name', 'xauusd-bot')
+        self.cooldown_sec = int(self.telegram_config.get('cooldown_sec', 60))
+        self._last_sent_by_label: Dict[str, float] = {}
+        self._last: Dict[str, float] = {}
+        self._session = requests.Session()
+        self.base = f"https://api.telegram.org/bot{self.bot_token}" if self.bot_token else None
         
         if not self.bot_token or not self.chat_id:
             logger.warning("Telegram bot token or chat ID not configured")
             self.enabled = False
     
     def send_message(self, message: str, label: str = None, 
-                    thread_id: int = None, parse_mode: str = 'HTML') -> bool:
+                    thread_id: int = None, parse_mode: str = 'HTML', force: bool = False) -> bool:
         """Send message to Telegram"""
         try:
             if not self.enabled:
                 logger.debug("Telegram notifications disabled")
                 return False
             
-            # Format message with label
+            # Cooldown per label
+            if label and not force:
+                now_epoch = datetime.now().timestamp()
+                last_epoch = self._last_sent_by_label.get(label, 0)
+                if now_epoch - last_epoch < self.cooldown_sec:
+                    logger.debug(f"Skip sending label '{label}' due to cooldown")
+                    return False
+                self._last_sent_by_label[label] = now_epoch
+
+            # Prefix with bot name and section label
+            header = f"🤖 <b>{self.bot_name}</b>"
             if label:
-                formatted_message = f"<b>[{label}]</b>\n{message}"
-            else:
-                formatted_message = message
+                header += f" - {label}"
+            formatted_message = f"{header}\n{message}"
             
             # Prepare request data
             data = {
                 'chat_id': self.chat_id,
                 'text': formatted_message,
-                'parse_mode': parse_mode
+                'parse_mode': parse_mode,
+                'disable_web_page_preview': True
             }
             
             # Add thread ID if specified
@@ -54,7 +72,7 @@ class TelegramNotifier:
             
             # Send request
             url = f"https://api.telegram.org/bot{self.bot_token}/sendMessage"
-            response = requests.post(url, data=data, timeout=10)
+            response = self._session.post(url, data=data, timeout=10)
             
             if response.status_code == 200:
                 logger.debug("Telegram message sent successfully")
@@ -66,6 +84,37 @@ class TelegramNotifier:
         except Exception as e:
             logger.error(f"Error sending Telegram message: {e}")
             return False
+
+    # --- New API compatible with your design ---
+    def _send(self, payload: Dict, key: str = "generic", force: bool = False) -> bool:
+        try:
+            if not self.enabled:
+                return False
+            if not self.base or not self.chat_id:
+                return False
+            now = time.time()
+            if not force and key in self._last and now - self._last[key] < self.cooldown_sec:
+                return False
+            payload = dict({"chat_id": self.chat_id}, **payload)
+            r = self._session.post(f"{self.base}/sendMessage", data=payload, timeout=10)
+            if r.status_code == 200:
+                self._last[key] = now
+                return True
+            logger.error(f"Telegram API error: {r.status_code} - {r.text}")
+            return False
+        except Exception as e:
+            logger.error(f"Error in _send: {e}")
+            return False
+
+    def send_text(self, text: str, key: str = "generic", force: bool = False) -> bool:
+        return self._send({"text": text, "disable_web_page_preview": True}, key, force)
+
+    def send_html(self, html: str, key: str = "generic", force: bool = False) -> bool:
+        return self._send({"text": html, "parse_mode": "HTML", "disable_web_page_preview": True}, key, force)
+
+    def _vn_time(self) -> str:
+        tz = pytz.timezone("Asia/Ho_Chi_Minh")
+        return datetime.now(tz).strftime("%H:%M:%S %d/%m/%Y")
     
     def send_trade_notification(self, trade_info: Dict) -> bool:
         """Send trade notification"""
@@ -82,25 +131,78 @@ class TelegramNotifier:
             size = trade_info.get('size', 0)
             confidence = trade_info.get('confidence', 0)
             
+            emoji = "🟢" if str(direction).upper() == "BUY" else "🔴"
             message = f"""
-🚀 <b>New Trade Opened</b>
+{emoji} <b>{str(direction).upper()}</b> {symbol}
 
-📊 <b>Symbol:</b> {symbol}
-📈 <b>Direction:</b> {direction.upper()}
-💰 <b>Entry Price:</b> {entry_price:.5f}
-🛑 <b>Stop Loss:</b> {stop_loss:.5f}
-🎯 <b>Take Profit:</b> {take_profit:.5f}
-📦 <b>Size:</b> {size}
+💰 <b>Entry:</b> {entry_price:.5f}
+📊 <b>Volume:</b> {size}
+🛡️ <b>SL:</b> {stop_loss:.5f}
+🎯 <b>TP:</b> {take_profit:.5f}
 🎯 <b>Confidence:</b> {confidence:.2f}
 🆔 <b>Trade ID:</b> {trade_id}
-⏰ <b>Time:</b> {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+⏰ <b>Time:</b> {self._vn_time()}
             """
             
-            return self.send_message(message, "TRADE", parse_mode='HTML')
-            
+            return self.send_message(message.strip(), "TRADE", parse_mode='HTML')
         except Exception as e:
             logger.error(f"Error sending trade notification: {e}")
             return False
+
+    # Additional helper messages matching your template
+    def send_trade_signal(self, signal_type: str, symbol: str, price: float,
+                          direction: str, volume: float, sl: float, tp: float,
+                          risk_usd: float, reason: str = "") -> bool:
+        emoji = "🟢" if str(direction).upper() == "BUY" else "🔴"
+        html = f"""
+🤖 <b>{self.bot_name}</b> - {signal_type.upper()}
+{emoji} <b>{direction}</b> {symbol}
+
+💰 <b>Entry:</b> {price:.5f}
+📊 <b>Volume:</b> {volume:.2f} lots
+🛡️ <b>SL:</b> {sl:.5f}
+🎯 <b>TP:</b> {tp:.5f}
+💵 <b>Risk:</b> ${risk_usd:.2f}
+
+📝 <b>Reason:</b> {reason}
+⏰ <b>Time:</b> {self._vn_time()}
+        """.strip()
+        return self.send_html(html, key="trade_signal")
+
+    def send_trade_opened_simple(self, symbol: str, direction: str, volume: float,
+                          entry_price: float, ticket: int, magic: int) -> bool:
+        html = f"""
+🤖 <b>{self.bot_name}</b> - TRADE OPENED
+✅ <b>{direction}</b> {symbol}
+
+💰 <b>Entry:</b> {entry_price:.5f}
+📊 <b>Volume:</b> {volume:.2f} lots
+🎫 <b>Ticket:</b> {ticket}
+🔮 <b>Magic:</b> {magic}
+
+⏰ <b>Time:</b> {self._vn_time()}
+        """.strip()
+        return self.send_html(html, key="trade_opened")
+
+    def send_trade_closed_simple(self, symbol: str, direction: str, volume: float,
+                           entry_price: float, exit_price: float, profit: float,
+                           ticket: int, duration: str = "") -> bool:
+        profit_emoji = "💰" if profit > 0 else "💸"
+        profit_sign = "+" if profit > 0 else ""
+        html = f"""
+🤖 <b>{self.bot_name}</b> - TRADE CLOSED
+{profit_emoji} <b>{direction}</b> {symbol}
+
+💰 <b>Entry:</b> {entry_price:.5f}
+💸 <b>Exit:</b> {exit_price:.5f}
+📊 <b>Volume:</b> {volume:.2f} lots
+🎫 <b>Ticket:</b> {ticket}
+
+💵 <b>Profit:</b> <b>{profit_sign}${profit:.2f}</b>
+⏱️ <b>Duration:</b> {duration}
+⏰ <b>Time:</b> {self._vn_time()}
+        """.strip()
+        return self.send_html(html, key="trade_closed")
     
     def send_trade_update(self, trade_id: str, update_type: str, details: Dict) -> bool:
         """Send trade update notification"""
@@ -120,11 +222,11 @@ class TelegramNotifier:
             emoji = emoji_map.get(update_type, '📊')
             
             message = f"""
-{emoji} <b>Trade Update</b>
+{emoji} <b>TRADE UPDATE</b>
 
 🆔 <b>Trade ID:</b> {trade_id}
 📊 <b>Update:</b> {update_type.replace('_', ' ').title()}
-⏰ <b>Time:</b> {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+⏰ <b>Time:</b> {self._vn_time()}
             """
             
             # Add specific details based on update type
@@ -139,7 +241,7 @@ class TelegramNotifier:
             elif update_type == 'error':
                 message += f"\n❌ <b>Error:</b> {details.get('error', 'Unknown error')}"
             
-            return self.send_message(message, "UPDATE", parse_mode='HTML')
+            return self.send_message(message.strip(), "UPDATE", parse_mode='HTML')
             
         except Exception as e:
             logger.error(f"Error sending trade update: {e}")
@@ -165,16 +267,15 @@ class TelegramNotifier:
             emoji = impact_emoji.get(impact, '📰')
             
             message = f"""
-{emoji} <b>News Alert</b>
+{emoji} <b>NEWS ALERT</b>
 
 📰 <b>Event:</b> {event}
 ⚡ <b>Impact:</b> {impact}
 💱 <b>Currency:</b> {currency}
 ⏰ <b>Time:</b> {datetime_str}
-⚠️ <b>Note:</b> Trading may be paused around this time
             """
             
-            return self.send_message(message, "NEWS", parse_mode='HTML')
+            return self.send_message(message.strip(), "NEWS", parse_mode='HTML')
             
         except Exception as e:
             logger.error(f"Error sending news alert: {e}")
@@ -187,14 +288,14 @@ class TelegramNotifier:
                 return True
             
             message = f"""
-❌ <b>Error Alert</b>
+🚨 <b>ERROR ALERT</b>
 
-🚨 <b>Error:</b> {error_message}
-📊 <b>Context:</b> {context or 'Unknown'}
-⏰ <b>Time:</b> {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+📝 <b>Message:</b> {error_message}
+🔍 <b>Context:</b> {context or 'Unknown'}
+⏰ <b>Time:</b> {self._vn_time()}
             """
             
-            return self.send_message(message, "ERROR", parse_mode='HTML')
+            return self.send_message(message.strip(), "ERROR", parse_mode='HTML', force=True)
             
         except Exception as e:
             logger.error(f"Error sending error notification: {e}")
@@ -213,7 +314,7 @@ class TelegramNotifier:
             pnl_emoji = '📈' if total_pnl >= 0 else '📉'
             
             message = f"""
-📊 <b>Daily Trading Summary</b>
+📊 <b>DAILY SUMMARY</b>
 
 📈 <b>Total Trades:</b> {total_trades}
 ✅ <b>Winning Trades:</b> {winning_trades}
@@ -221,10 +322,10 @@ class TelegramNotifier:
 🎯 <b>Win Rate:</b> {win_rate:.1f}%
 {pnl_emoji} <b>Total P&L:</b> ${total_pnl:.2f}
 ⚠️ <b>Daily Risk Used:</b> {daily_risk:.2f}%
-⏰ <b>Date:</b> {datetime.now().strftime('%Y-%m-%d')}
+⏰ <b>Date:</b> {self._vn_time()}
             """
             
-            return self.send_message(message, "SUMMARY", parse_mode='HTML')
+            return self.send_message(message.strip(), "SUMMARY", parse_mode='HTML')
             
         except Exception as e:
             logger.error(f"Error sending daily summary: {e}")
@@ -240,7 +341,7 @@ class TelegramNotifier:
             status_emoji = '✅' if can_trade else '❌'
             
             message = f"""
-🛡️ <b>Guard Status</b>
+🛡️ <b>GUARD STATUS</b>
 
 {status_emoji} <b>Trading Allowed:</b> {'Yes' if can_trade else 'No'}
 📊 <b>Session:</b> {session_info.get('current_session', 'None')}
@@ -253,7 +354,7 @@ class TelegramNotifier:
 • Rollover Filter: {'✅' if guards.get('rollover_filter') else '❌'}
             """
             
-            return self.send_message(message, "GUARDS", parse_mode='HTML')
+            return self.send_message(message.strip(), "GUARDS", parse_mode='HTML')
             
         except Exception as e:
             logger.error(f"Error sending guard status: {e}")
@@ -263,14 +364,13 @@ class TelegramNotifier:
         """Test Telegram connection"""
         try:
             message = f"""
-🤖 <b>Bot Connection Test</b>
+✅ <b>Bot Connection Test</b>
 
-✅ Telegram bot is working correctly
-⏰ <b>Time:</b> {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+⏰ <b>Time:</b> {self._vn_time()}
 🔧 <b>Bot Status:</b> Online
             """
             
-            return self.send_message(message, "TEST", parse_mode='HTML')
+            return self.send_message(message.strip(), "TEST", parse_mode='HTML', force=True)
             
         except Exception as e:
             logger.error(f"Error testing Telegram connection: {e}")
@@ -287,16 +387,16 @@ class TelegramNotifier:
             direction_emoji = '📈' if direction == 'buy' else '📉'
             
             message = f"""
-🎯 <b>Signal Alert</b>
+🎯 <b>SIGNAL ALERT</b>
 
 {direction_emoji} <b>Type:</b> {signal_type.title()}
 📊 <b>Direction:</b> {direction.upper()}
 💰 <b>Entry Price:</b> {entry_price:.5f}
 🎯 <b>Confidence:</b> {confidence:.2f}
-⏰ <b>Time:</b> {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+⏰ <b>Time:</b> {self._vn_time()}
             """
             
-            return self.send_message(message, "SIGNAL", parse_mode='HTML')
+            return self.send_message(message.strip(), "SIGNAL", parse_mode='HTML')
             
         except Exception as e:
             logger.error(f"Error sending signal alert: {e}")

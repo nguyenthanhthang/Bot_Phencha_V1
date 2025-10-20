@@ -407,7 +407,7 @@ class ConfigUtils:
         """Load YAML configuration file"""
         try:
             import yaml
-            with open(file_path, 'r') as file:
+            with open(file_path, 'r', encoding='utf-8') as file:
                 return yaml.safe_load(file)
         except Exception as e:
             logger.error(f"Error loading YAML config: {e}")

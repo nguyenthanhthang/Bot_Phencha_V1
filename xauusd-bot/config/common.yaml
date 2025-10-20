@@ -20,8 +20,22 @@ risk:
   equity_stop_pct: 12 # -12% từ đỉnh → pause đến ngày sau
 
 telegram:
-  enabled: true
-  bot_token: "PUT_YOUR_TOKEN"
-  chat_id: 123456789
+  enable_notifications: true
+  bot_token: "8050446390:AAHR6xUiDZHEphc5dLlDexV-mP2fqU_n2q4"
+  chat_id: 1819748325
+  bot_name: "xauusd-bot"
   label: "[XAU LIVE]"
   cooldown_sec: 90
+
+active_strategies:
+  - name: "london_orb"
+    config_path: "config/london_orb.yaml"
+    enabled: true
+  - name: "inside_day"
+    config_path: "config/inside_day.yaml"
+    enabled: false
+  - name: "sr_profile"
+    config_path: "config/sr_profile.yaml"
+    enabled: true
+
+run_mode: "live"
