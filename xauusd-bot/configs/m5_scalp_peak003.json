@@ -1,0 +1,21 @@
+{
+  "name": "m5_scalp_peak003",
+  "strategy": "m5_scalp_addon",
+  "params": {
+    "micro_break_peak": 0.03,
+    "micro_break_off": 0.05,
+    "tp_atr": 0.6,
+    "sl_atr": 0.4,
+    "trail_k": 0.2,
+    "session_start": 7,
+    "session_end": 22
+  },
+  "data": {
+    "M5": "data/real_mt5_2025/XAUUSDm_M5_Recent_30days.csv",
+    "M15": "data/real_mt5_2025/XAUUSDm_M15_Recent_30days.csv"
+  },
+  "export": {
+    "signals_csv": "exec/signals_m5_scalp.csv",
+    "trades_csv": "exec/trades_m5_scalp.csv"
+  }
+}

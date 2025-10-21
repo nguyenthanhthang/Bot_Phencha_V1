@@ -30,14 +30,11 @@ telegram:
   cooldown_sec: 90
 
 active_strategies:
-  - name: "london_orb"
-    config_path: "config/london_orb.yaml"
+  - name: "multi_tf_trend_d1h4_m15"
+    config_path: "config/multi_tf_trend_d1h4_m15.yaml"
     enabled: true
-  - name: "inside_day"
-    config_path: "config/inside_day.yaml"
-    enabled: false
-  - name: "sr_profile"
-    config_path: "config/sr_profile.yaml"
+  - name: "m5_scalp_addon"
+    config_path: "config/m5_scalp_addon.yaml"
     enabled: true
 
 run_mode: "live"

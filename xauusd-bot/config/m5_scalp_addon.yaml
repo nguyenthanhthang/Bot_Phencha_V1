@@ -1,0 +1,26 @@
+# M5 Scalp Addon Strategy Configuration
+name: "M5 Scalp Addon"
+
+# Strategy parameters
+params:
+  micro_break_peak: 0.03
+  micro_break_off: 0.05
+  tp_atr: 0.6
+  sl_atr: 0.4
+  trail_k: 0.2
+  session_start: 7
+  session_end: 22
+
+# Risk management
+risk:
+  max_risk_per_trade: 0.2 # 0.2% max risk per trade (scalp)
+  max_daily_risk: 1.0 # 1% max daily risk
+  position_sizing: "fixed" # fixed, percentage, or atr
+
+# Cooldown settings
+cooldown_sec: 15 # Shorter cooldown for scalp
+
+# Data requirements
+data_requirements:
+  timeframes: ["M5", "M15"]
+  indicators: ["EMA", "ATR", "RSI", "Volume"]

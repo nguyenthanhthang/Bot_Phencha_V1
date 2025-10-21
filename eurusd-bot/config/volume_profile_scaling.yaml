@@ -1,0 +1,46 @@
+# Volume Profile Scaling Strategy Configuration
+strategy_name: "volume_profile_scaling"
+timeframe: "H1"
+
+# Volume Profile Parameters
+profile_lookback: 100 # Số nến H1 dùng để tính volume profile
+bin_size: 0.0005 # Độ lớn mỗi bin giá (≈5 pip)
+
+# Trend Filter
+ema_period: 200 # Period cho EMA trend filter
+
+# Scaling Configuration
+lot_size: 0.05 # Lot size cố định cho mỗi lệnh
+max_entries: 2 # Tối đa 2 lệnh (market + limit)
+sl_distance: 0.003 # SL cố định 30 pip (3 giá)
+limit_distance: 0.0015 # Khoảng cách limit order (15 pip)
+
+# Risk Management
+account_balance: 10000 # Số dư tài khoản (sẽ được cập nhật động)
+pip_value_per_lot: 10.0 # Giá trị pip mỗi lot cho EURUSD
+pip: 0.0001 # Định nghĩa pip cho EURUSD
+
+# Position Sizing (không dùng cho scaling strategy)
+max_volume: 0.1 # Volume tối đa (backup)
+min_volume: 0.01 # Volume tối thiểu (backup)
+
+# Take Profit
+min_rr: 1.5 # R:R tối thiểu
+
+# Trading Session (giờ Việt Nam)
+trade_start_hour: 7 # Bắt đầu giao dịch lúc 7:00
+trade_end_hour: 19 # Kết thúc giao dịch trước 19:00
+
+# News Filter
+news_window_min: 30 # Tránh giao dịch ±30 phút quanh tin tức
+
+# Daily Risk Management
+daily_stop_R: 2.0 # Daily stop loss R
+
+# Volume Breakout
+volume_breakout_mult: 1.2 # Hệ số volume để xác định breakout
+
+# Scaling Strategy Specific
+scaling_enabled: true # Bật tính năng scaling
+market_order_first: true # Market order trước, limit order sau
+limit_order_timeout: 3600 # Timeout cho limit order (seconds)

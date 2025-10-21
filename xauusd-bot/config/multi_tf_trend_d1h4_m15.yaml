@@ -1,0 +1,30 @@
+# Multi-Timeframe Trend Strategy Configuration
+name: "Multi-TF Trend D1H4M15"
+
+# Strategy parameters
+params:
+  d1_ema_spread_min: 0.005
+  m15_rsi_long: 52.0
+  m15_rsi_short: 48.0
+  m15_break_k: 0.1
+  vol_spike_k: 1.05
+  session_start: 7
+  session_end: 22
+  atr_tp_k: 1.2
+  atr_trail_k: 0.5
+  dca_max_adds: 2
+  dca_gap_atr: 0.3
+
+# Risk management
+risk:
+  max_risk_per_trade: 0.5 # 0.5% max risk per trade
+  max_daily_risk: 2.0 # 2% max daily risk
+  position_sizing: "fixed" # fixed, percentage, or atr
+
+# Cooldown settings
+cooldown_sec: 30
+
+# Data requirements
+data_requirements:
+  timeframes: ["D1", "H4", "M15"]
+  indicators: ["EMA", "ATR", "RSI", "Volume"]

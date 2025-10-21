@@ -9,7 +9,7 @@ from core.mt5_adapter import MT5
 ROOT = Path(__file__).resolve().parents[1]
 cmn = yaml.safe_load((ROOT/"config/common.yaml").open("r", encoding="utf-8"))
 BOT = cmn["telegram"]["bot_token"]
-CHAT_ID = cmn["telegram"]["chat_id"]
+CHAT_IDS = cmn["telegram"]["chat_ids"]
 TZ = cmn.get("timezone","Asia/Ho_Chi_Minh")
 SYMBOL = cmn.get("symbol")
 BASE = f"https://api.telegram.org/bot{BOT}"
@@ -108,18 +108,20 @@ def render_orders(orders):
 
 def main():
     offset = None
-    send_html(CHAT_ID, 
-        "✅ <b>eurusd-bot</b> ready\n"
-        "<pre>"
-        "Commands:\n"
-        "/profit         📈 P&L stats\n"
-        "/open           🟢 Positions\n"
-        "/pendings       ⏳ Orders\n"
-        "/equity         💼 Account\n"
-        "/flat           🛑 Close all\n"
-        "/cancelpendings 🧹 Cancel orders"
-        "</pre>"
-    )
+    # Send ready message to all chats
+    for chat_id in CHAT_IDS:
+        send_html(chat_id, 
+            "✅ <b>eurusd-bot</b> ready\n"
+            "<pre>"
+            "Commands:\n"
+            "/profit         📈 P&L stats\n"
+            "/open           🟢 Positions\n"
+            "/pendings       ⏳ Orders\n"
+            "/equity         💼 Account\n"
+            "/flat           🛑 Close all\n"
+            "/cancelpendings 🧹 Cancel orders"
+            "</pre>"
+        )
     while True:
         try:
             # Long-poll nhanh với timeout nhỏ
@@ -132,6 +134,11 @@ def main():
                 msg = upd.get("message") or upd.get("edited_message")
                 if not msg: continue
                 chat_id = msg["chat"]["id"]
+                
+                # Check if message is from allowed chat
+                if chat_id not in CHAT_IDS:
+                    continue
+                    
                 text = (msg.get("text") or "").strip().lower()
 
                 # /profit - dùng cache để phản hồi nhanh

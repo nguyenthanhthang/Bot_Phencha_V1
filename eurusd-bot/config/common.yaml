@@ -18,7 +18,11 @@ risk:
   equity_stop_pct: 10
 
 telegram:
-  enabled: true
+  enable_notifications: true
   bot_token: "8050446390:AAHR6xUiDZHEphc5dLlDexV-mP2fqU_n2q4"
-  chat_id: 1819748325
-  cooldown_sec: 120 # chống spam: tối thiểu 120s mới gửi lại cùng 1 loại tin
+  chat_ids:
+    - 1819748325 # Chat ID cá nhân
+    - -4919853772 # Chat ID của group
+  bot_name: "eurusd-bot"
+  label: "[EURUSD LIVE]"
+  cooldown_sec: 90

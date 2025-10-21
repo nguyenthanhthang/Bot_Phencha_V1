@@ -28,12 +28,13 @@ si = mt.symbol_info(cmn["symbol"])
 
 MAGIC = 271001  # magic riêng cho bot này
 tg = None
-if cmn.get("telegram", {}).get("enabled"):
+if cmn.get("telegram", {}).get("enable_notifications"):
     tg = TelegramNotifier(
         bot_token=cmn["telegram"]["bot_token"], 
-        chat_id=cmn["telegram"]["chat_id"], 
-        cooldown_sec=cmn["telegram"].get("cooldown_sec", 120),
-        bot_name="eurusd-bot"
+        chat_ids=cmn["telegram"]["chat_ids"], 
+        cooldown_sec=cmn["telegram"].get("cooldown_sec", 90),
+        bot_name=cmn["telegram"].get("bot_name", "eurusd-bot"),
+        label=cmn["telegram"].get("label", "[EURUSD LIVE]")
     )
 
 STATE = load_state()

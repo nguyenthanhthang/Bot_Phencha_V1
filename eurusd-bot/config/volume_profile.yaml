@@ -1,0 +1,37 @@
+# Volume Profile Strategy Configuration
+strategy_name: "volume_profile"
+timeframe: "H1"
+
+# Volume Profile Parameters
+profile_lookback: 100 # Số nến H1 dùng để tính volume profile
+bin_size: 0.0005 # Độ lớn mỗi bin giá (≈5 pip)
+
+# Trend Filter
+ema_period: 200 # Period cho EMA trend filter
+
+# Risk Management
+risk_per_trade_pct: 0.01 # Rủi ro 1% mỗi trade
+account_balance: 10000 # Số dư tài khoản (sẽ được cập nhật động)
+pip_value_per_lot: 10.0 # Giá trị pip mỗi lot cho EURUSD
+pip: 0.0001 # Định nghĩa pip cho EURUSD
+
+# Position Sizing
+max_volume: 0.1 # Volume tối đa
+min_volume: 0.01 # Volume tối thiểu
+
+# Stop Loss & Take Profit
+sl_distance: 0.0008 # Khoảng cách SL từ HVN (8 pip)
+min_rr: 1.5 # R:R tối thiểu
+
+# Trading Session (giờ Việt Nam)
+trade_start_hour: 7 # Bắt đầu giao dịch lúc 7:00
+trade_end_hour: 19 # Kết thúc giao dịch trước 19:00
+
+# News Filter
+news_window_min: 30 # Tránh giao dịch ±30 phút quanh tin tức
+
+# Daily Risk Management
+daily_stop_R: 2.0 # Daily stop loss R
+
+# Volume Breakout
+volume_breakout_mult: 1.2 # Hệ số volume để xác định breakout

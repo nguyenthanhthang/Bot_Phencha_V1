@@ -1,0 +1,52 @@
+# Backtest Configuration
+# Settings for running backtests
+
+# Data settings
+data:
+  symbol: "XAUUSDm"
+  timezone: "Asia/Ho_Chi_Minh"
+  timeframes: ["M5", "M15", "H1", "H4", "D1"]
+  start_date: "2024-01-01"
+  end_date: "2024-12-31"
+
+# Backtest settings
+backtest:
+  initial_capital: 10000
+  commission: 0.0 # No commission for now
+  spread: 0.5 # 0.5 point spread
+  slippage: 0.0 # No slippage for now
+
+# Risk management
+risk:
+  max_position_size: 0.1 # 10% of capital per position
+  max_daily_risk: 2.0 # 2% daily risk limit
+  max_drawdown_limit: 20 # 20% max drawdown limit
+
+# Strategies to test
+strategies:
+  - name: "london_orb"
+    enabled: true
+    config_file: "config/london_orb.yaml"
+  - name: "inside_day"
+    enabled: true
+    config_file: "config/inside_day.yaml"
+  - name: "sr_profile"
+    enabled: true
+    config_file: "config/sr_profile.yaml"
+
+# Output settings
+output:
+  results_dir: "backtest/results"
+  save_trades: true
+  save_equity_curve: true
+  generate_charts: true
+  generate_report: true
+
+# Performance analysis
+analysis:
+  calculate_sharpe: true
+  calculate_sortino: true
+  calculate_calmar: true
+  analyze_monthly: true
+  analyze_drawdowns: true
+  generate_recommendations: true

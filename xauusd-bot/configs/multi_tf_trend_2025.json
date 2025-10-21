@@ -1,0 +1,26 @@
+{
+  "name": "multi_tf_trend_d1h4_m15_2025",
+  "strategy": "multi_tf_trend_d1h4_m15",
+  "params": {
+    "d1_ema_spread_min": 0.005,
+    "m15_rsi_long": 52.0,
+    "m15_rsi_short": 48.0,
+    "m15_break_k": 0.1,
+    "vol_spike_k": 1.05,
+    "session_start": 7,
+    "session_end": 22,
+    "atr_tp_k": 1.2,
+    "atr_trail_k": 0.5,
+    "dca_max_adds": 2,
+    "dca_gap_atr": 0.3
+  },
+  "data": {
+    "D1": "data/real_mt5_2025/XAUUSDm_D1_Full_2025.csv",
+    "H4": "data/real_mt5_2025/XAUUSDm_H4_Full_2025.csv",
+    "M15": "data/real_mt5_2025/XAUUSDm_M15_Full_2025.csv"
+  },
+  "export": {
+    "signals_csv": "exec/signals_mtf_m15.csv",
+    "trades_csv": "exec/trades_mtf_m15.csv"
+  }
+}
